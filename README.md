@@ -1,4 +1,12 @@
-# azikgen
+<p align="center"><img src="docs/assets/banner.png" alt="azikgen: Generate Japanese input mapping tables from simple YAML rules" width="880"></p>
+
+<p align="center"><strong>Generate Japanese input mapping tables from simple YAML rules</strong></p>
+
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/clojure-azikgen" alt="License"></a> <a href="https://github.com/conao3/clojure-azikgen/stargazers"><img src="https://img.shields.io/github/stars/conao3/clojure-azikgen?style=flat" alt="GitHub stars"></a></p>
+
+<p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#rule-types">Rule Types</a> | <a href="#license">License</a></p>
+
+<h1>azikgen</h1>
 
 A Clojure tool for generating Japanese input method mapping tables from declarative YAML configurations.
 
