@@ -36,7 +36,7 @@ Generate a mapping table from a YAML configuration file:
 clj -M -m azikgen.core sample/azik.yml
 ```
 
-The output is a JSON object mapping input sequences to kana characters:
+The output is a JSON object mapping input sequences to kana strings, sorted by input sequence:
 
 ```json
 {
@@ -47,13 +47,34 @@ The output is a JSON object mapping input sequences to kana characters:
 }
 ```
 
+Pass multiple files to layer rules without editing the base file:
+
+```sh
+clj -M -m azikgen.core sample/azik.yml personal.yml
+```
+
+Files and rules are applied in the order given. If two rules produce the same input
+sequence, the later rule wins. A dependent macro can use mappings from earlier
+rules in the same file or from earlier files.
+
+Use `-` once to read a rule set from standard input, either by itself or as one
+of several inputs:
+
+```sh
+clj -M -m azikgen.core sample/azik.yml - < personal.yml
+```
+
+Each input is a YAML sequence of rules. An empty input adds no mappings.
+Run `clj -M -m azikgen.core --help` for a usage summary.
+
 ## Rule Types
 
-azikgen supports four rule types that can be combined in a single configuration file:
+azikgen supports four rule types:
 
 ### matrix-rule
 
-Defines a base vowel matrix combined with consonant prefixes:
+Defines a base vowel matrix combined with consonant prefixes. Each row must
+have one entry for each item in `base`. Use `null` to skip an entry:
 
 ```yaml
 - type: matrix-rule
@@ -61,6 +82,7 @@ Defines a base vowel matrix combined with consonant prefixes:
   matrix:
     k: [か, き, く, け, こ]
     s: [さ, し, す, せ, そ]
+    y: [や, null, ゆ, null, よ]
 ```
 
 ### postfix-rule
@@ -80,7 +102,8 @@ Applies postfix characters to consonant combinations:
 
 ### raw-rule
 
-Defines explicit key-value mappings:
+Defines explicit key-value mappings. Quote keys that YAML would otherwise
+read as a number, boolean, or null:
 
 ```yaml
 - type: raw-rule
@@ -91,7 +114,11 @@ Defines explicit key-value mappings:
 
 ### dependent-macro-rule
 
-Creates mappings that depend on previously defined rules:
+Creates mappings that depend on previously defined rules. For each prefix in
+`pre`, the generator appends each macro value and decodes the result using
+earlier mappings. It prefers the shortest matching prefix that allows the
+entire input to be decoded; if no combination works, that expansion is
+skipped:
 
 ```yaml
 - type: dependent-macro-rule

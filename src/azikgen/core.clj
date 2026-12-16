@@ -6,72 +6,160 @@
    [clojure.tools.logging :as log])
   (:gen-class))
 
-(defn apply-rule [rules inpt]
-  (let [len (count inpt)]
-    (when (seq inpt)
-      (or
-       (and (<= 1 len) (when-let [t (get rules (subs inpt 0 1))] (cons t (apply-rule rules (subs inpt 1)))))
-       (and (<= 2 len) (when-let [t (get rules (subs inpt 0 2))] (cons t (apply-rule rules (subs inpt 2)))))
-       (and (<= 3 len) (when-let [t (get rules (subs inpt 0 3))] (cons t (apply-rule rules (subs inpt 3)))))
-       (and (<= 4 len) (when-let [t (get rules (subs inpt 0 4))] (cons t (apply-rule rules (subs inpt 4)))))
-       (and (<= 5 len) (when-let [t (get rules (subs inpt 0 5))] (cons t (apply-rule rules (subs inpt 5)))))
-       (throw (ex-info (format "Cannot interpret %s using current rule set" inpt) {}))))))
+(defn apply-rule
+  "Decode input using the shortest prefix that permits a complete match.
+  Return nil for empty input and throw when no combination matches."
+  [rules inpt]
+  (when (seq inpt)
+    (let [end (count inpt)
+          widths (->> (keys rules)
+                      (filter string?)
+                      (map count)
+                      (filter #(<= 1 % end))
+                      distinct
+                      sort)
+          ;; Reachable suffixes hold a sequence of output tokens; nil means
+          ;; there is no match. The empty suffix is reachable.
+          decoded (loop [start (dec end), suffixes [()]]
+                    (if (neg? start)
+                      (peek suffixes)
+                      (let [match (some (fn [width]
+                                          (let [next-start (+ start width)]
+                                            (when-let [suffix (nth suffixes (- end next-start))]
+                                              (when-let [token (get rules (subs inpt start next-start))]
+                                                (cons token suffix)))))
+                                        (take-while #(<= % (- end start)) widths))]
+                        (recur (dec start) (conj suffixes match)))))]
+      (or decoded
+          (throw (ex-info (format "Cannot interpret %s using current rule set" inpt)
+                          {:input inpt}))))))
+
+(defn- mapping-key [key]
+  (if (or (string? key) (keyword? key) (symbol? key))
+    (name key)
+    (throw (ex-info (format "Mapping keys must be strings, got %s" (pr-str key))
+                    {:key key}))))
 
 (defn handler-matrix-rule [step]
-  (->> (mapcat (fn [[key val]]
-                 (map
-                  (fn [b v] (when (some? v) [(str (name key) b) v]))
-                  (:base step)
-                  val))
-               (:matrix step))
-       (into {})))
+  (let [base (:base step)
+        width (count base)]
+    (->> (mapcat (fn [[key row]]
+                   (let [prefix (mapping-key key)]
+                     (when-not (and (sequential? row) (= width (count row)))
+                       (throw (ex-info (format "Matrix row %s must have %d entries (use null for gaps)"
+                                               (pr-str prefix) width)
+                                       {:row prefix :expected-width width})))
+                     (keep (fn [[b v]] (when (some? v) [(str prefix b) v]))
+                           (map vector base row))))
+                 (:matrix step))
+         (into {}))))
 
 (defn handler-postfix-rule [step]
   (->> (for [[kk kv] (:matrix step)
              [pk pv] (:postfix step)]
-         [(str (name kk) (name pk)) (str kv pv)])
+         [(str (mapping-key kk) (mapping-key pk)) (str kv pv)])
        (into {})))
 
 (defn handler-raw-rule [step]
-  (-> (:matrix step)
-      (update-keys name)))
+  (update-keys (:matrix step) mapping-key))
 
 (defn handler-dependent-macro-rule [rules step]
   (->> (for [p (:pre step)
              [mk mv] (:macro step)]
-         (when-let [applied (try
-                              (apply-rule rules (str p mv))
-                              (catch Exception e
-                                (log/warn (ex-message e))
-                                nil))]
-           [(str p (name mk)) (apply str applied)]))
+         (let [suffix (mapping-key mk)
+               applied (try
+                         (apply-rule rules (str p mv))
+                         (catch clojure.lang.ExceptionInfo e
+                           (log/warn (ex-message e))
+                           nil))]
+           (when applied
+             [(str p suffix) (apply str applied)])))
        (into {})))
 
+(defn- validate-fields [step fields]
+  (doseq [[field pred description] fields
+          :let [value (get step field)]
+          :when (and (some? value) (not (pred value)))]
+    (throw (ex-info (format "%s must be %s" (name field) description)
+                    {:field field}))))
+
 (defn generate-1 [rules step]
+  (when-not (map? step)
+    (throw (ex-info "Expected a rule mapping" {})))
   (merge
    rules
-   (condp = (:type step)
-     "matrix-rule" (handler-matrix-rule step)
-     "postfix-rule" (handler-postfix-rule step)
-     "raw-rule" (handler-raw-rule step)
-     "dependent-macro-rule" (handler-dependent-macro-rule rules step))))
+   (case (:type step)
+     "matrix-rule" (do
+                     (validate-fields step [[:base sequential? "a sequence"]
+                                            [:matrix map? "a mapping"]])
+                     (handler-matrix-rule step))
+     "postfix-rule" (do
+                      (validate-fields step [[:postfix map? "a mapping"]
+                                             [:matrix map? "a mapping"]])
+                      (handler-postfix-rule step))
+     "raw-rule" (do
+                  (validate-fields step [[:matrix map? "a mapping"]])
+                  (handler-raw-rule step))
+     "dependent-macro-rule" (do
+                              (validate-fields step [[:pre sequential? "a sequence"]
+                                                     [:macro map? "a mapping"]])
+                              (handler-dependent-macro-rule rules step))
+     (throw (ex-info (format "Unknown rule type: %s" (pr-str (:type step)))
+                     {:type (:type step)})))))
 
 (defn generate
+  "Apply rules in order, starting with an optional mapping table.
+  Later rules replace earlier values for the same key."
   ([steps]
-   (generate nil steps))
+   (generate {} steps))
   ([rules steps]
-   (if (next steps)
-     (recur (generate-1 rules (first steps)) (next steps))
-     (generate-1 rules (first steps)))))
+   (when-not (or (nil? steps) (sequential? steps))
+     (throw (ex-info "Expected a YAML sequence of rules" {})))
+   (reduce (fn [table [index step]]
+             (try
+               (generate-1 table step)
+               (catch clojure.lang.ExceptionInfo e
+                 (throw (ex-info (format "Rule %d: %s" index (ex-message e))
+                                 (assoc (ex-data e) :rule-index index)
+                                 e)))))
+           (or rules {})
+           (map-indexed (fn [index step] [(inc index) step]) steps))))
+
+(defn- read-steps [reader]
+  (let [steps (yaml/parse-stream reader :keywords false)]
+    ;; Only field names become keywords. Nested mapping keys are literal input
+    ;; sequences; keywordizing a key like a/b could discard the a/ part.
+    (if (sequential? steps)
+      (map (fn [step]
+             (if (map? step)
+               (update-keys step #(if (string? %) (keyword %) %))
+               step))
+           steps)
+      steps)))
+
+(defn- generate-source [rules source]
+  (try
+    (if (= "-" source)
+      (generate rules (read-steps *in*))
+      (with-open [reader (io/reader source :encoding "UTF-8")]
+        (generate rules (read-steps reader))))
+    (catch Exception e
+      (throw (ex-info (format "%s: %s" (if (= "-" source) "stdin" source) (ex-message e))
+                      (assoc (ex-data e) :source source)
+                      e)))))
+
+(def ^:private usage
+  "Usage: azikgen YAML-FILE [YAML-FILE ...]\nUse - to read one rule set from standard input.")
 
 (defn -main
-  "The entrypoint."
+  "Generate a sorted JSON mapping table from YAML files or standard input."
   [& args]
-  (log/info args)
-  (->> (first args)
-       io/reader
-       yaml/parse-stream
-       generate
-       (into (sorted-map))
-       json/json-str
-       println))
+  (cond
+    (#{["--help"] ["-h"]} (vec args)) (println usage)
+    (empty? args) (throw (ex-info (str "No YAML input provided.\n" usage) {}))
+    (< 1 (count (filter #{"-"} args))) (throw (ex-info "Standard input may only be specified once" {}))
+    :else (->> args
+               (reduce generate-source {})
+               (into (sorted-map))
+               json/json-str
+               println)))

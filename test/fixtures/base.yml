@@ -1,0 +1,8 @@
+- type: raw-rule
+  matrix:
+    ba: ば
+    a: あ
+    ab: あぶ
+    z: ず
+    "x/y": や
+    "12": じゅうに

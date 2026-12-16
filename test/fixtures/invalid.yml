@@ -1,0 +1,7 @@
+- type: raw-rule
+  matrix:
+    ka: か
+- type: matrix-rule
+  base: [a, i]
+  matrix:
+    k: [か]
