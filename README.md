@@ -69,7 +69,9 @@ Run `clj -M -m azikgen.core --help` for a usage summary.
 
 ## Rule Types
 
-azikgen supports four rule types:
+azikgen supports four rule types. Input sequences in `base`, `pre`, and
+`macro` values must be strings, so quote entries that YAML would otherwise read
+as a number, boolean, or null, such as `"no"`.
 
 ### matrix-rule
 

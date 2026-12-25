@@ -167,3 +167,28 @@
                             (sut/-main "test/fixtures/invalid.yml")))
     (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"(?s)^stdin:.*"
                             (with-in-str "- {broken: [" (sut/-main "-"))))))
+
+(t/deftest input-sequence-scalar-test
+  (t/testing "YAML booleans, numbers and nulls are rejected as input sequences"
+    (doseq [scalar ["no" "010" "null"]
+            rule ["{type: matrix-rule, base: [%s], matrix: {k: [か]}}"
+                  "{type: dependent-macro-rule, pre: [%s], macro: {z: ann}}"
+                  "{type: dependent-macro-rule, pre: [k], macro: {z: %s}}"]]
+      (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"Rule 1: Input sequences must be strings"
+                              (with-in-str (str "- " (format rule scalar))
+                                (with-out-str (sut/-main "-")))))))
+  (t/testing "Quoted scalars are literal input sequences"
+    (t/is (= {"no" "の", "ka" "か", "kno" "かの"}
+             (json/read-str
+              (with-in-str (str "- {type: raw-rule, matrix: {\"no\": の}}\n"
+                                "- {type: matrix-rule, base: [a], matrix: {k: [か]}}\n"
+                                "- {type: dependent-macro-rule, pre: [k], macro: {\"no\": \"ano\"}}\n")
+                (with-out-str (sut/-main "-"))))))))
+
+(t/deftest azik-sample-test
+  (let [table (json/read-str (with-out-str (sut/-main "sample/azik.yml")))]
+    (t/is (= {"q" "ん"
+              "xi" "し", "xk" "しん", "xe" "しぇ"
+              "ci" "ち", "ck" "ちん", "ce" "ちぇ"
+              "nz" "なん", "zc" "ざ", "zv" "ざい", "zx" "ぜい"}
+             (select-keys table ["q" "xi" "xk" "xe" "ci" "ck" "ce" "nz" "zc" "zv" "zx"])))))

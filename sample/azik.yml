@@ -53,6 +53,9 @@
   matrix:
     fu: ふ
     nn: ん
+    q: ん
+    xi: し
+    ci: ち
 
 - type: dependent-macro-rule
   macro:

@@ -40,8 +40,14 @@
     (throw (ex-info (format "Mapping keys must be strings, got %s" (pr-str key))
                     {:key key}))))
 
+(defn- input-sequence [value]
+  (if (string? value)
+    value
+    (throw (ex-info (format "Input sequences must be strings, got %s (quote YAML scalars)" (pr-str value))
+                    {:value value}))))
+
 (defn handler-matrix-rule [step]
-  (let [base (:base step)
+  (let [base (mapv input-sequence (:base step))
         width (count base)]
     (->> (mapcat (fn [[key row]]
                    (let [prefix (mapping-key key)]
@@ -64,11 +70,12 @@
   (update-keys (:matrix step) mapping-key))
 
 (defn handler-dependent-macro-rule [rules step]
-  (->> (for [p (:pre step)
+  (->> (for [p (map input-sequence (:pre step))
              [mk mv] (:macro step)]
          (let [suffix (mapping-key mk)
+               expansion (str p (input-sequence mv))
                applied (try
-                         (apply-rule rules (str p mv))
+                         (apply-rule rules expansion)
                          (catch clojure.lang.ExceptionInfo e
                            (log/warn (ex-message e))
                            nil))]
