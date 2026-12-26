@@ -1,0 +1,47 @@
+{
+  "base": "15c04ed4b98036464960d79c6a805425c7462d38",
+  "stage": 1,
+  "scope": [
+    "src/azikgen/core.clj",
+    "dev/user.clj",
+    "test/azikgen/core_test.clj",
+    "test/fixtures/base.yml",
+    "test/fixtures/invalid.yml"
+  ],
+  "no_findings": [
+    "Tests that cannot fail",
+    "Redundant wrappers",
+    "Comments repeating code",
+    "Dead legacy paths",
+    "Duplicated logic",
+    "Slow fixed sleeps"
+  ],
+  "bugs": [
+    {
+      "id": "F1",
+      "title": "Non-string outputs reach the JSON table",
+      "lines": "58, 69-70, 168-172",
+      "input": [
+        "- {type: raw-rule, matrix: {a: false}}",
+        "- {type: matrix-rule, base: [a], matrix: {k: [123]}}"
+      ],
+      "output": [
+        "{\"a\":false}",
+        "{\"ka\":123}"
+      ],
+      "detail": "The README specifies kana strings. Raw values and non-null matrix cells pass through unchanged. A false value also fails the token truth check at line 29 when used by a macro. Check output types while preserving null matrix gaps."
+    },
+    {
+      "id": "F2",
+      "title": "Empty prefix lists bypass macro value validation",
+      "lines": "72-76, 110-113",
+      "input": [
+        "- {type: dependent-macro-rule, pre: [], macro: {z: 123}}"
+      ],
+      "output": [
+        "{}"
+      ],
+      "detail": "The README requires string macro values. The nested loop validates each value only when a prefix exists. Validate values independently of the prefix count."
+    }
+  ]
+}

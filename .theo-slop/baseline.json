@@ -1,0 +1,36 @@
+{
+  "base": "15c04ed4b98036464960d79c6a805425c7462d38",
+  "environment": "Codex Cloud Linux, OpenJDK 21.0.13, CLI 1.12.8.1686, Clojure 1.12.8, Kaocha 1.91.1392",
+  "command": "clojure -M:test",
+  "method": "Sequential fresh JVMs, perf_counter_ns around each process after clojure -P -M:test with a local Maven repository verified against deps-lock.json",
+  "wall_ns": [
+    6989493906,
+    6392890450,
+    8074978997,
+    7556561122,
+    9006471168,
+    7052187575,
+    7864099993,
+    7092323842,
+    8038763935,
+    11060685243
+  ],
+  "median_ns": 7710330557.5,
+  "runs": 10,
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "tests_per_run": 9,
+  "assertions_per_run": 52,
+  "failures": 0,
+  "observed_flakes": 0
+}
