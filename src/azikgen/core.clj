@@ -6,18 +6,12 @@
    [clojure.tools.logging :as log])
   (:gen-class))
 
-(defn apply-rule
-  "Decode input using the shortest prefix that permits a complete match.
-  Return nil for empty input and throw when no combination matches."
-  [rules inpt]
+(defn- key-widths [rules]
+  (->> (keys rules) (filter string?) (map count) (filter pos?) distinct sort))
+
+(defn- decode [rules widths inpt]
   (when (seq inpt)
     (let [end (count inpt)
-          widths (->> (keys rules)
-                      (filter string?)
-                      (map count)
-                      (filter #(<= 1 % end))
-                      distinct
-                      sort)
           ;; Reachable suffixes hold a sequence of output tokens; nil means
           ;; there is no match. The empty suffix is reachable.
           decoded (loop [start (dec end), suffixes [()]]
@@ -34,6 +28,12 @@
           (throw (ex-info (format "Cannot interpret %s using current rule set" inpt)
                           {:input inpt}))))))
 
+(defn apply-rule
+  "Decode input using the shortest prefix that permits a complete match.
+  Return nil for empty input and throw when no combination matches."
+  [rules inpt]
+  (decode rules (key-widths rules) inpt))
+
 (defn- mapping-key [key]
   (if (or (string? key) (keyword? key) (symbol? key))
     (name key)
@@ -46,6 +46,12 @@
     (throw (ex-info (format "Input sequences must be strings, got %s (quote YAML scalars)" (pr-str value))
                     {:value value}))))
 
+(defn- output-string [value]
+  (if (string? value)
+    value
+    (throw (ex-info (format "Output values must be strings, got %s (quote YAML scalars)" (pr-str value))
+                    {:value value}))))
+
 (defn handler-matrix-rule [step]
   (let [base (mapv input-sequence (:base step))
         width (count base)]
@@ -55,7 +61,7 @@
                        (throw (ex-info (format "Matrix row %s must have %d entries (use null for gaps)"
                                                (pr-str prefix) width)
                                        {:row prefix :expected-width width})))
-                     (keep (fn [[b v]] (when (some? v) [(str prefix b) v]))
+                     (keep (fn [[b v]] (when (some? v) [(str prefix b) (output-string v)]))
                            (map vector base row))))
                  (:matrix step))
          (into {}))))
@@ -67,21 +73,23 @@
        (into {})))
 
 (defn handler-raw-rule [step]
-  (update-keys (:matrix step) mapping-key))
+  (into {} (map (fn [[k v]] [(mapping-key k) (output-string v)])) (:matrix step)))
 
 (defn handler-dependent-macro-rule [rules step]
-  (->> (for [p (map input-sequence (:pre step))
-             [mk mv] (:macro step)]
-         (let [suffix (mapping-key mk)
-               expansion (str p (input-sequence mv))
-               applied (try
-                         (apply-rule rules expansion)
-                         (catch clojure.lang.ExceptionInfo e
-                           (log/warn (ex-message e))
-                           nil))]
-           (when applied
-             [(str p suffix) (apply str applied)])))
-       (into {})))
+  (let [macros (update-vals (:macro step) input-sequence)
+        widths (key-widths rules)]
+    (into {}
+          (for [p (map input-sequence (:pre step))
+                [mk mv] macros]
+            (let [suffix (mapping-key mk)
+                  expansion (str p mv)
+                  applied (try
+                            (decode rules widths expansion)
+                            (catch clojure.lang.ExceptionInfo e
+                              (log/warn (ex-message e))
+                              nil))]
+              (when applied
+                [(str p suffix) (apply str applied)]))))))
 
 (defn- validate-fields [step fields]
   (doseq [[field pred description] fields

@@ -78,6 +78,12 @@
 
 (t/deftest handler-dependent-macro-rule-test
   (t/is (= {} (sut/handler-dependent-macro-rule nil nil)))
+  (t/is (= {} (sut/handler-dependent-macro-rule {} {:pre [] :macro {:z "a"}})))
+  (t/testing "Later macros can use a new key width introduced by an earlier step"
+    (t/is (= "A" (get (sut/generate {"a" "A"}
+                                    [{:type "dependent-macro-rule" :pre ["a"] :macro {:b ""}}
+                                     {:type "dependent-macro-rule" :pre ["a"] :macro {:c "b"}}])
+                      "ac"))))
 
   (t/is (= {"kz" "かん"
             "kn" "かん"
@@ -168,11 +174,24 @@
     (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"(?s)^stdin:.*"
                             (with-in-str "- {broken: [" (sut/-main "-"))))))
 
+(t/deftest output-string-test
+  (doseq [rule ["{type: raw-rule, matrix: {a: false}}"
+                "{type: raw-rule, matrix: {a: null}}"
+                "{type: matrix-rule, base: [a], matrix: {k: [123]}}"]]
+    (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"stdin: Rule 1: Output values must be strings"
+                            (with-in-str (str "- " rule) (with-out-str (sut/-main "-"))))))
+  (t/is (= {"x/y" "false" "ka" "123"}
+           (json/read-str
+            (with-in-str (str "- {type: raw-rule, matrix: {x/y: 'false'}}\n"
+                              "- {type: matrix-rule, base: [a, i], matrix: {k: ['123', null]}}\n")
+              (with-out-str (sut/-main "-")))))))
+
 (t/deftest input-sequence-scalar-test
   (t/testing "YAML booleans, numbers and nulls are rejected as input sequences"
     (doseq [scalar ["no" "010" "null"]
             rule ["{type: matrix-rule, base: [%s], matrix: {k: [か]}}"
                   "{type: dependent-macro-rule, pre: [%s], macro: {z: ann}}"
+                  "{type: dependent-macro-rule, pre: [], macro: {z: %s}}"
                   "{type: dependent-macro-rule, pre: [k], macro: {z: %s}}"]]
       (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"Rule 1: Input sequences must be strings"
                               (with-in-str (str "- " (format rule scalar))
