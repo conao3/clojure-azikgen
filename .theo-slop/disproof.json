@@ -1,0 +1,55 @@
+{
+  "stage": 2,
+  "reviewed_commit": "f58b3ec91f957b64b2c7ee1f1ad985563fc61a5d",
+  "method": "Static review of pinned files and independent calculation from recorded timing pairs. No JVM rerun.",
+  "summary": {
+    "survived": 3,
+    "disproved": 1,
+    "vetoed": 0
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "status": "survived",
+      "title": "Non-string outputs reach the JSON table",
+      "source": "src/azikgen/core.clj:58,69-70,168-172",
+      "evidence": "README Usage promises string values. Quoting keys does nothing to protect values. update-keys leaves raw false intact. A matrix cell of 123 passes some?, which excludes only nil. Neither merge nor sorted-map converts either value before JSON serialization. The decoder also treats false as a missing token at line 29.",
+      "guard": "Preserve null matrix gaps, quoted strings, literal keys and initial tables. Keep nil handler calls valid."
+    },
+    {
+      "id": "F2",
+      "status": "survived",
+      "title": "Empty prefixes bypass macro value checks",
+      "source": "src/azikgen/core.clj:72-84,110-113",
+      "evidence": "An empty product correctly generates no entries, but README Rule Types requires string macro values unconditionally. generate-1 checks only container types. With pre [] the loop never calls input-sequence on 123. With pre [\"k\"] the same value throws before the decode catch. input-sequence-scalar-test exercises only the latter path.",
+      "guard": "Check supplied values even with zero prefixes. Preserve empty results for valid empty steps, rule and source diagnostics, and skipping of undecodable strings."
+    },
+    {
+      "id": "P1",
+      "status": "survived",
+      "title": "Reuse key widths within one dependent macro step",
+      "source": ".theo-slop/10wh.md and src/azikgen/core.clj:15-31,72-84",
+      "evidence": "All 64 x 8 expansions see the same 4097 keys. Preparing widths once avoids 511 scans. At each offset the remaining length is at most the original length, so sorted positive string-key widths with the existing take-while yield identical candidates. The benchmark includes preparation and checks 512 outputs for equality. Recomputing all 12 paired ratios gives a 112.26x geometric mean, 84.30x lower 95% endpoint and 55.21x minimum.",
+      "guard": "Stress workload only. Fixed AB order and one JVM limit generalization. Keep apply-rule [rules inpt] public, preserve empty input, shortest viable match and errors, and never share widths across steps or files."
+    },
+    {
+      "id": "CI1",
+      "status": "disproved",
+      "title": "Maven cache as a demonstrated CI win",
+      "source": ".theo-slop/ci-wins.md and .github/workflows/ci.yml",
+      "evidence": "The single test job lacks a cache, but the 1.728354 s delta compares downloads with local file checks. It omits cache restore and save, and the ten warm JVM process timings in baseline.json lack a matched cold Actions job. No net CI speedup is established.",
+      "guard": "Leave workflow and lock files unchanged."
+    }
+  ],
+  "public_api": [
+    "azikgen.core/-main ([& args])",
+    "azikgen.core/apply-rule ([rules inpt])",
+    "azikgen.core/generate ([steps] [rules steps])",
+    "azikgen.core/generate-1 ([rules step])",
+    "azikgen.core/handler-dependent-macro-rule ([rules step])",
+    "azikgen.core/handler-matrix-rule ([step])",
+    "azikgen.core/handler-postfix-rule ([step])",
+    "azikgen.core/handler-raw-rule ([step])"
+  ],
+  "victim_sleep": "No sleeps or cancellation victims in the tests. Leave the 15-minute job timeout and superseded-run cancellation unchanged."
+}
